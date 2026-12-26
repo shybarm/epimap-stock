@@ -26,3 +26,9 @@ test('source isolation, branch identity, expiry, replay and out of order arrival
  assert.equal(expired.data.areas[city].rows.length,0);
  assert.equal(expired.data.areas[city].missing.length,3);
 });
+test('groups not yet scanned stay unchanged and unflagged',()=>{
+ const before=snapshot({[city]:{cl1:report('cl1',now-9000)}},now);
+ const {data}=merge(before,{[city]:{cl2:report('cl2',now)}},'clalit',now);
+ assert.deepEqual(data.areas[city].failed,[]);
+ assert.deepEqual(data.areas[city].missing,['super']);
+});
