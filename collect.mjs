@@ -44,19 +44,24 @@ export function extract(data, city, items) {
   });
   return { city, items, time: new Date().toISOString(), results };
 }
-async function clalit(p, city, items) {
-  await p.goto("https://e-services.clalit.co.il/PharmacyStock/", {
-    waitUntil: "load",
-  });
-  await p.waitForTimeout(2500);
-  const med = p.locator('input[placeholder*="תרופה"]:visible').first();
-  for (const item of items) {
-    await med.fill("epipen");
-    await p.getByText(item, { exact: true }).click();
+async function clalit(p, city, items, reuse) {
+  if (!reuse) {
+    await p.goto("https://e-services.clalit.co.il/PharmacyStock/", {
+      waitUntil: "load",
+    });
+    await p.waitForTimeout(2500);
+    const med = p.locator('input[placeholder*="תרופה"]:visible').first();
+    for (const item of items) {
+      await p.waitForTimeout(400);
+      await med.fill("epipen");
+      await p.getByText(item, { exact: true }).click();
+    }
+    await p.getByText("יישוב", { exact: true }).click();
   }
-  await p.getByText("יישוב", { exact: true }).click();
   const place = p.locator('input[placeholder*="יישוב"]:visible');
   const label = tidy(city);
+  await place.click();
+  await place.fill("");
   await place.pressSequentially(label.split(" ")[0], { delay: 85 });
   await p.getByText(label, { exact: true }).first().click();
   await p.waitForTimeout(1800);
@@ -158,17 +163,28 @@ export async function browser() {
   const context = await b.newContext({
     viewport: { width: 1440, height: 1050 },
   });
+  const pages = new Map();
   return {
     close: () => b.close(),
     async query(city, key) {
-      const p = await context.newPage();
+      const existing = pages.get(key);
+      const p = existing || (await context.newPage());
+      pages.delete(key);
       p.setDefaultTimeout(15000);
       try {
-        return await (key === "super"
+        const result = await (key === "super"
           ? superpharm(p, city)
-          : clalit(p, city, catalog[key]));
+          : clalit(p, city, catalog[key], !!existing));
+        if (key !== "super") {
+          await p.waitForTimeout(500);
+          if (
+            await p.locator('input[placeholder*="יישוב"]:visible').isVisible()
+          )
+            pages.set(key, p);
+        }
+        return result;
       } finally {
-        await p.close();
+        if (!pages.has(key)) await p.close();
       }
     },
   };

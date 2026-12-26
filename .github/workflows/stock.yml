@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths-ignore: ['.github/workflows/check.yml','README.md']
 permissions:
   contents: read
 concurrency:
@@ -28,7 +29,9 @@ jobs:
           key: stock-v1-${{ github.run_id }}
           restore-keys: stock-v1-
       - run: xvfb-run -a node worker.mjs --once
-      - run: node export.mjs
+      - run: |
+          node export.mjs
+          node -e "if(Object.values(require('./data.json').areas).some(a=>a.missing.length || a.failed.length)) process.exit(1)"
       - uses: actions/upload-artifact@v4
         with:
           name: stock

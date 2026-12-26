@@ -18,24 +18,45 @@ async function cycle() {
   try {
     const state = read();
     b = await browser();
-    const queue = Object.keys(cities)
-      .filter((c) => !process.env.EPI_CITY || process.env.EPI_CITY === c)
-      .flatMap((city) => keys.map((key) => ({ city, key, tries: 0 })));
-    if (!queue.length) throw Error("Unknown city");
-    for (const job of queue) {
-      const { city, key, tries } = job;
-      try {
-        const d = await b.query(city, key);
-        ingest(state, city, key, d);
-        console.log("refreshed", city, key, d.time, d.results.length);
-      } catch (e) {
-        console.error("unavailable", city, key, e.message.slice(0, 110));
-        if (state[city]?.[key]) state[city][key].failed = true;
-        if (tries < 1) queue.push({ city, key, tries: tries + 1 });
+    const selected = Object.keys(cities).filter(
+      (c) => !process.env.EPI_CITY || process.env.EPI_CITY === c,
+    );
+    const run = async (sources) => {
+      const queue = sources
+        .flatMap((key) => selected.map((city) => ({ city, key, tries: 0 })))
+        .filter(
+          ({ city, key }) =>
+            !process.env.EPI_SINCE ||
+            !(state[city]?.[key]?.time >= process.env.EPI_SINCE),
+        );
+      let failures = 0;
+      if (!selected.length) throw Error("Unknown city");
+      for (const job of queue) {
+        const { city, key, tries } = job;
+        try {
+          const d = await b.query(city, key);
+          ingest(state, city, key, d);
+          failures = 0;
+          console.log("refreshed", city, key, d.time, d.results.length);
+        } catch (e) {
+          console.error("unavailable", city, key, e.message.slice(0, 110));
+          if (state[city]?.[key]) state[city][key].failed = true;
+          failures++;
+          if (tries < 1) queue.push({ city, key, tries: tries + 1 });
+        }
+        save(state);
+        if (failures >= 4) {
+          for (const next of queue.slice(queue.indexOf(job) + 1)) {
+            if (state[next.city]?.[next.key])
+              state[next.city][next.key].failed = true;
+          }
+          save(state);
+          break;
+        }
+        await wait(2600);
       }
-      save(state);
-      await wait(2600);
-    }
+    };
+    await Promise.all([run(["cl1", "cl2"]), run(["super"])]);
   } finally {
     await b?.close();
   }
