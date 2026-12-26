@@ -1,0 +1,54 @@
+name: Refresh EpiMap
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: stock
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts && npm test
+      - uses: actions/cache@v4
+        with:
+          path: cache/state.json
+          key: stock-v1-${{ github.run_id }}
+          restore-keys: stock-v1-
+      - run: xvfb-run -a node worker.mjs --once
+      - run: node export.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stock
+          path: data.json
+          retention-days: 1
+  publish:
+    needs: collect
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: stock
+      - uses: actions/download-artifact@v4
+        with:
+          name: stock
+      - run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add data.json
+          git diff --cached --quiet || (git commit -m "Update pharmacy stock" && git push origin HEAD:stock)
+          node -e "if(Object.values(require('./data.json').areas).some(a=>a.missing.length || a.failed.length)) process.exit(1)"

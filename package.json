@@ -1,0 +1,13 @@
+{
+  "name": "epimap-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node service.mjs --resume",
+    "test": "node --test *.test.mjs",
+    "check:browser": "node browser-check.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.67.0-alpha-2026-12-17"
+  }
+}
