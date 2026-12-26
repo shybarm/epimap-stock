@@ -1,0 +1,37 @@
+name: Verify and publish EpiMap feed
+on:
+  push:
+    branches: [incoming]
+    paths: [data.json]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: stock
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: incoming
+          path: incoming
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: stock
+          path: published
+      - run: node verify.mjs
+      - working-directory: published
+        run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add data.json
+          git commit -m "Publish verified EpiMap snapshot"
+          git push origin HEAD:stock
