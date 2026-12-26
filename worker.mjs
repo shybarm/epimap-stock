@@ -56,7 +56,7 @@ async function cycle() {
         await wait(2600);
       }
     };
-    await Promise.all([run(["cl1", "cl2"]), run(["super"])]);
+    await Promise.all([run(["cl2", "cl1"]), run(["super"])]);
   } finally {
     await b?.close();
   }
