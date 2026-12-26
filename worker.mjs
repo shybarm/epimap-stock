@@ -56,7 +56,10 @@ async function cycle() {
         await wait(2600);
       }
     };
-    await Promise.all([run(["cl2", "cl1"]), run(["super"])]);
+    if (process.env.EPI_ONLY === "super") await run(["super"]);
+    else if (process.env.EPI_ONLY === "clalit") await run(["cl2", "cl1"]);
+    else if (process.env.EPI_ONLY) throw Error("Unknown stock source");
+    else await Promise.all([run(["cl2", "cl1"]), run(["super"])]);
   } finally {
     await b?.close();
   }

@@ -9,7 +9,9 @@ assert.equal(Object.keys(data.cities).length,23);
 let newer=0;
 for(const [city,a] of Object.entries(data.areas)){
   assert.equal(a.city,city);
-  assert(a.rows.length && !a.missing.length);
+  assert(Array.isArray(a.missing));
+  assert(a.missing.every(k=>['cl1','cl2','super'].includes(k)));
+  assert(a.rows.length || a.missing.length===3);
   assert.equal(new Set(a.rows.map(r=>r.id)).size,a.rows.length);
   assert.deepEqual(a.items,previous.areas[city].items);
   const times=(area,item)=>Math.max(0,...area.rows.flatMap(r=>r.products.filter(p=>p.item===item).map(p=>Date.parse(p.time))));
