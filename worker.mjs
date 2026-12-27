@@ -1,8 +1,10 @@
 import net from "node:net";
+import fs from "node:fs";
+import { clalitQueue } from "./refresh-order.mjs";
 import { once } from "node:events";
 import { setTimeout as wait } from "node:timers/promises";
 import { browser } from "./collect.mjs";
-import { cities, keys, read, save, ingest } from "./state.mjs";
+import { cities, keys, read, save, ingest, dir } from "./state.mjs";
 // Hold one process lock on this host, released by the OS even after a crash.
 const lock = net.createServer((socket) => socket.destroy());
 lock.listen({ port: 4194, host: "127.0.0.1", exclusive: true });
@@ -18,21 +20,33 @@ async function cycle() {
   try {
     const state = read();
     b = await browser();
-    const selected = Object.keys(cities).filter(
+    const subset = process.env.EPI_CITIES ? JSON.parse(process.env.EPI_CITIES) : Object.keys(cities);
+    const selected = subset.filter(c => Object.hasOwn(cities,c)).filter(
       (c) => !process.env.EPI_CITY || process.env.EPI_CITY === c,
     );
-    const run = async (sources) => {
-      const queue = sources
+    const file = new URL("clalit-attempts.json", dir);
+    const attempts = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : {};
+    const run = async (sources, ordered) => {
+      const queue = ordered ?? sources
         .flatMap((key) => selected.map((city) => ({ city, key, tries: 0 })))
         .filter(
           ({ city, key }) =>
             !process.env.EPI_SINCE ||
             !(state[city]?.[key]?.time >= process.env.EPI_SINCE),
         );
+      // Cover the least recently observed cities first during a recovery.
+      if (!ordered && process.env.EPI_SINCE) queue.sort((a,b) =>
+        (state[a.city]?.[a.key]?.time || "").localeCompare(state[b.city]?.[b.key]?.time || ""));
       let failures = 0;
       if (!selected.length) throw Error("Unknown city");
       for (const job of queue) {
         const { city, key, tries } = job;
+        if (ordered) {
+          (attempts[city] ??= {})[key] = new Date().toISOString();
+          const temp = new URL("clalit-attempts.tmp", dir);
+          fs.writeFileSync(temp, JSON.stringify(attempts));
+          fs.renameSync(temp, file);
+        }
         try {
           const d = await b.query(city, key);
           ingest(state, city, key, d);
@@ -45,21 +59,16 @@ async function cycle() {
           if (tries < 1) queue.push({ city, key, tries: tries + 1 });
         }
         save(state);
-        if (failures >= 4) {
-          for (const next of queue.slice(queue.indexOf(job) + 1)) {
-            if (state[next.city]?.[next.key])
-              state[next.city][next.key].failed = true;
-          }
-          save(state);
-          break;
-        }
+        if (failures >= 4) break;
         await wait(2600);
       }
     };
+    const runClalit = () => run(["cl1", "cl2"],
+      clalitQueue(selected, state, attempts, process.env.EPI_SINCE));
     if (process.env.EPI_ONLY === "super") await run(["super"]);
-    else if (process.env.EPI_ONLY === "clalit") await run(["cl2", "cl1"]);
+    else if (process.env.EPI_ONLY === "clalit") await runClalit();
     else if (process.env.EPI_ONLY) throw Error("Unknown stock source");
-    else await Promise.all([run(["cl2", "cl1"]), run(["super"])]);
+    else await Promise.all([runClalit(), run(["super"])]);
   } finally {
     await b?.close();
   }
