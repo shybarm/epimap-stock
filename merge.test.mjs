@@ -32,3 +32,16 @@ test('groups not yet scanned stay unchanged and unflagged',()=>{
  assert.deepEqual(data.areas[city].failed,[]);
  assert.deepEqual(data.areas[city].missing,['super']);
 });
+
+test('publish a failed refresh once without changing the observed stock time', () => {
+  const last = report('cl1', now - 6000);
+  const before = snapshot({[city]: {cl1: last}}, now);
+  const local = {[city]: {cl1: {...last, failed: true}}};
+  const after = merge(before, local, 'clalit', now);
+  assert.equal(after.changed, 1);
+  assert.deepEqual(after.data.areas[city].failed, ['cl1']);
+  assert.deepEqual(after.data.areas[city].rows, before.areas[city].rows);
+  assert.equal(merge(after.data, local, 'clalit', now).changed, 0);
+  const newer = merge(after.data, {[city]: {cl1: report('cl1', now)}}, 'clalit', now);
+  assert.deepEqual(merge(newer.data, local, 'clalit', now).data.areas[city].failed, []);
+});

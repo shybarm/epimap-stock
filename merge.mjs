@@ -21,7 +21,10 @@ export function merge(previous, fresh, source, now = Date.now()) {
       if(g && Date.parse(g.time)>(Date.parse(time)||0) && now-Date.parse(g.time)<ttl && Date.parse(g.time)<=now+60000){
         groups[k]=g;
         changed++;
-      } else if(groups[k] && g?.failed) groups[k].failed=true;
+      } else if (groups[k] && g?.failed && g.time === time && !groups[k].failed) {
+        groups[k].failed = true;
+        changed++;
+      }
     }
   }
   const data=snapshot(state,now);
